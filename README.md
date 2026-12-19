@@ -47,33 +47,66 @@ You need Docker with the Compose plugin.
 ```bash
 git clone https://github.com/OliwierOzgaIT/helpdesk-sql.git
 cd helpdesk-sql
-cp .env.example .env          # then set a password
-docker compose up -d
 ```
 
-Open a SQL shell in the container:
+Make a `.env` file with a random database password. The command does not print the password. In Git Bash or on Linux:
 
 ```bash
-docker exec -it helpdesk-db psql -U helpdesk -d helpdesk
-```
-
-Or run the whole file at once. In Bash:
-
-```bash
-docker exec -i helpdesk-db psql -U helpdesk -d helpdesk < queries.sql
+printf 'POSTGRES_USER=helpdesk\nPOSTGRES_PASSWORD=%s\n' "$(openssl rand -hex 16)" > .env
 ```
 
 In PowerShell:
 
 ```powershell
-Get-Content queries.sql -Raw | docker exec -i helpdesk-db psql -U helpdesk -d helpdesk
+$b = New-Object byte[] 16; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b)
+"POSTGRES_USER=helpdesk", ("POSTGRES_PASSWORD=" + (($b | ForEach-Object { $_.ToString('x2') }) -join '')) | Set-Content .env -Encoding ascii
 ```
 
-You can also connect with DBeaver or pgAdmin to `localhost`, port 5432, with the user and password from `.env`.
+The password is saved in the database when the database is created. If you make a new `.env` later, start again with `docker compose down -v`.
 
-To start again with fresh data: `docker compose down -v` and `docker compose up -d`. The init scripts only run when the data volume is empty.
+Start the database:
+
+```bash
+docker compose up -d --wait
+```
+
+Open a SQL shell in the container:
+
+```bash
+docker compose exec db psql -U helpdesk -d helpdesk
+```
+
+Or run the whole file at once. In Bash:
+
+```bash
+docker compose exec -T db psql -U helpdesk -d helpdesk < queries.sql
+```
+
+In PowerShell:
+
+```powershell
+Get-Content queries.sql -Raw | docker compose exec -T db psql -U helpdesk -d helpdesk
+```
+
+You can also connect with DBeaver or pgAdmin to `127.0.0.1`, port 5432, with the user and password from `.env`. The port is open only on this computer, not to other devices on the network.
+
+To start again with fresh data: `docker compose down -v` and `docker compose up -d --wait`. The init scripts only run when the data volume is empty.
 
 Times are stored in UTC, because that is the default time zone in the Postgres container.
+
+## Security choices
+
+This is a home lab, not a certified or audited system. I used CIS Controls v8.1, NIST CSF 2.0 and ISO/IEC 27001:2022 (Annex A) as a checklist, starting with basic cyber hygiene (CIS IG1). In NIST terms this lab is about Protect.
+
+| What I did | Why this way | Based on |
+|---|---|---|
+| The database port is published only on `127.0.0.1` | With `5432:5432` Docker opens the port on every network card of the computer, so other devices on the same network could try passwords against the database | CIS 12.2, NIST PR.IR-01, ISO A.8.22 |
+| `.env` is made by a command that picks a random 32 character password and does not print it. `.env` is in `.gitignore`, and `.env.example` has no password in it | With a password copied from an example file, every copy of the lab would have the same password, and anyone who read the repo would know it | CIS 5.2, NIST PR.AA-01, ISO A.5.17 |
+| There is no `postgres` account. The only database account is `helpdesk`, with the random password | Password guessing tools try `postgres` first, because it exists in almost every install | CIS 4.7, NIST PR.PS-01, ISO A.8.9 |
+| Failed logins show up in `docker compose logs db` as `password authentication failed` | Without a log line nobody would notice someone guessing passwords | CIS 8.2, NIST PR.PS-04, ISO A.8.15 |
+| The official `postgres:16.16-alpine` image with the full version number. PostgreSQL 16 gets fixes until November 2028 | With `latest`, a pull could bring a new major version that cannot open the old data volume. I stayed on 16 because moving to 18 needs a dump and restore of the data | CIS 2.2, NIST PR.PS-02, ISO A.8.8 |
+
+**Not covered here:** backups (the data is generated test data, and `docker compose down -v` with `up` builds it again), a separate read-only account for the reports (everything runs as `helpdesk`, the superuser), TLS for database connections (the port is only on `127.0.0.1`, so the traffic does not leave this computer).
 
 ## Problems I ran into
 
