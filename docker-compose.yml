@@ -1,13 +1,14 @@
 services:
   db:
-    image: postgres:16-alpine
-    container_name: helpdesk-db
+    image: postgres:16.16-alpine
     environment:
       POSTGRES_DB: helpdesk
       POSTGRES_USER: ${POSTGRES_USER}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      # stops with an error if .env is missing or the password is empty
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?make .env first, see Run it in README}"
     ports:
-      - "5432:5432"
+      # only on this computer, not on the network
+      - "127.0.0.1:5432:5432"
     volumes:
       # files in this folder run once, in name order, when the database is created
       - ./sql:/docker-entrypoint-initdb.d:ro
